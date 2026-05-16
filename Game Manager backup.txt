@@ -1,0 +1,225 @@
+Game Manager backup :
+
+using UnityEngine;
+using UnityEngine.UI;
+
+[DefaultExecutionOrder(-1)]
+public class GameManager : MonoBehaviour
+{
+    public static GameManager Instance { get; private set; }
+
+    [SerializeField] private Player player;
+    [SerializeField] private Spawner spawner;
+    [SerializeField] private Text scoreText;
+
+    [Header("UI GameObjects")]
+    [SerializeField] private GameObject playButton;
+    [SerializeField] private GameObject gameOver;
+    [SerializeField] private GameObject getReady; // Tambahkan slot untuk Get Ready
+
+    public int score { get; private set; } = 0;
+
+    private void Awake()
+    {
+        if (Instance != null)
+        {
+            DestroyImmediate(gameObject);
+        }
+        else
+        {
+            Instance = this;
+        }
+    }
+
+    private void Start()
+    {
+        // Kondisi saat pertama kali aplikasi dibuka
+        PrepareGame();
+    }
+
+    public void PrepareGame()
+    {
+        score = 0;
+        scoreText.text = score.ToString();
+
+        // Atur UI
+        playButton.SetActive(true);
+        getReady.SetActive(true);
+        gameOver.SetActive(false);
+
+        Pause();
+    }
+
+    public void Pause()
+    {
+        Time.timeScale = 0f;
+        player.enabled = false;
+
+        // PENTING: Matikan spawner supaya pipa tidak muncul saat pause
+        if (spawner != null) spawner.enabled = false;
+    }
+
+    public void Play()
+    {
+        score = 0;
+        scoreText.text = score.ToString();
+
+        // Sembunyikan UI menu
+        playButton.SetActive(false);
+        gameOver.SetActive(false);
+        getReady.SetActive(false);
+
+        Time.timeScale = 1f;
+        player.enabled = true;
+
+        // Jalankan spawner saat mulai main
+        if (spawner != null) spawner.enabled = true;
+
+        // Bersihkan sisa pipa dari game sebelumnya
+        Pipes[] pipes = FindObjectsOfType<Pipes>();
+        for (int i = 0; i < pipes.Length; i++)
+        {
+            Destroy(pipes[i].gameObject);
+        }
+    }
+
+    public void GameOver()
+    {
+        // Munculkan Game Over dan tombol Play
+        gameOver.SetActive(true);
+        playButton.SetActive(true);
+
+        // Pastikan Get Ready tidak muncul saat kalah
+        getReady.SetActive(false);
+
+        Pause();
+    }
+
+    public void IncreaseScore()
+    {
+        score++;
+        scoreText.text = score.ToString();
+    }
+}
+
+
+
+
+spawner cs :
+
+using UnityEngine;
+
+public class Spawner : MonoBehaviour
+{
+    public Pipes prefab;
+    public float spawnRate = 1f;
+    public float minHeight = -1f;
+    public float maxHeight = 2f;
+    public float verticalGap = 3f;
+
+    private void OnEnable()
+    {
+        InvokeRepeating(nameof(Spawn), spawnRate, spawnRate);
+    }
+
+    private void OnDisable()
+    {
+        CancelInvoke(nameof(Spawn));
+    }
+
+    private void Spawn()
+    {
+        Pipes pipes = Instantiate(prefab, transform.position, Quaternion.identity);
+        pipes.transform.position += Vector3.up * Random.Range(minHeight, maxHeight);
+        pipes.gap = verticalGap;
+    }
+
+}
+
+
+player cs : 
+
+using UnityEngine;
+using System.Collections; // Wajib ditambahkan agar bisa menggunakan IEnumerator/Coroutine
+
+public class Player : MonoBehaviour
+{
+    public Sprite[] sprites;
+    public float strength = 5f;
+    public float gravity = -9.81f;
+    public float tilt = 5f;
+
+    private SpriteRenderer spriteRenderer;
+    private Vector3 direction;
+
+    private void Awake()
+    {
+        spriteRenderer = GetComponent<SpriteRenderer>();
+    }
+
+    private void Start()
+    {
+        // InvokeRepeating dihapus karena kita tidak ingin animasinya berjalan terus-menerus
+    }
+
+    private void OnEnable()
+    {
+        Vector3 position = transform.position;
+        position.y = 0f;
+        transform.position = position;
+        direction = Vector3.zero;
+
+        // Set sprite ke frame pertama saat burung baru muncul
+        if (sprites.Length > 0) spriteRenderer.sprite = sprites[0];
+    }
+
+    private void Update()
+    {
+        if (Input.GetKeyDown(KeyCode.Space) || Input.GetMouseButtonDown(0))
+        {
+            direction = Vector3.up * strength;
+
+            // Hentikan animasi yang mungkin masih berjalan, lalu mulai animasi kepakan baru
+            StopCoroutine(nameof(AnimateFlap));
+            StartCoroutine(nameof(AnimateFlap));
+        }
+
+        // Apply gravity and update the position
+        direction.y += gravity * Time.deltaTime;
+        transform.position += direction * Time.deltaTime;
+
+        // Tilt the bird based on the direction
+        Vector3 rotation = transform.eulerAngles;
+        rotation.z = direction.y * tilt;
+        transform.eulerAngles = rotation;
+    }
+
+    // Fungsi Coroutine untuk memutar animasi 1 kali setiap dipanggil
+    private IEnumerator AnimateFlap()
+    {
+        // Loop melalui semua frame sprite yang ada
+        for (int i = 0; i < sprites.Length; i++)
+        {
+            spriteRenderer.sprite = sprites[i];
+            yield return new WaitForSeconds(0.1f); // Kecepatan pergantian frame (bisa kamu sesuaikan)
+        }
+
+        // Setelah animasi kepakan selesai, kembali ke sprite pertama (frame jatuh/diam)
+        if (sprites.Length > 0)
+        {
+            spriteRenderer.sprite = sprites[0];
+        }
+    }
+
+    private void OnTriggerEnter2D(Collider2D other)
+    {
+        if (other.gameObject.CompareTag("Obstacle"))
+        {
+            GameManager.Instance.GameOver();
+        }
+        else if (other.gameObject.CompareTag("Scoring"))
+        {
+            GameManager.Instance.IncreaseScore();
+        }
+    }
+}
